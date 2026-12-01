@@ -1,0 +1,205 @@
+<canvas id="game-canvas"></canvas>
+
+<div id="ui-root">
+  <!-- Loading Screen -->
+  <div id="loading-screen">
+    <div class="brand-sub">NBA 5V5 BASKETBALL SIMULATION</div>
+    <div class="brand-title">HOOPS LEGENDS</div>
+    <div class="load-bar-wrap"><div id="load-bar-fill"></div></div>
+    <div id="load-status">正在初始化 3D 球馆引擎...</div>
+  </div>
+
+  <!-- Main Menu -->
+  <div id="main-menu" class="interactive hidden">
+    <div class="menu-badge">NEXT-GEN 5V5 ARENA</div>
+    <div class="brand-title">HOOPS LEGENDS<br />NBA 篮球</div>
+    <p class="menu-desc">
+      全尺寸 3D 球馆、镜面枫木地板、动态球网物理与智能团队攻防。
+      选择你的传奇阵容，掌控每一次出手、突破与绝杀。
+    </p>
+    <div class="menu-actions">
+      <button id="btn-quick-play" class="skew-btn primary">快速比赛</button>
+      <button id="btn-controls" class="skew-btn">操作说明</button>
+      <button id="btn-settings" class="skew-btn">游戏设置</button>
+    </div>
+  </div>
+
+  <!-- Team Select -->
+  <div id="team-select" class="interactive hidden">
+    <div class="select-header">MATCHUP · 选择对战球队</div>
+    <div class="teams-row">
+      <div id="card-home" class="team-card glass-panel"></div>
+      <div class="vs-divider">VS</div>
+      <div id="card-away" class="team-card glass-panel"></div>
+    </div>
+    <div class="match-options glass-panel">
+      <div class="opt-group">
+        <label for="sel-difficulty">比赛难度</label>
+        <select id="sel-difficulty">
+          <option value="rookie">新秀 Rookie</option>
+          <option value="pro" selected>职业 Pro</option>
+          <option value="allstar">全明星 All-Star</option>
+          <option value="hof">名人堂 Hall of Fame</option>
+        </select>
+      </div>
+      <div class="opt-group">
+        <label for="sel-quarter">单节时长</label>
+        <select id="sel-quarter">
+          <option value="1">1 分钟</option>
+          <option value="2" selected>2 分钟</option>
+          <option value="3">3 分钟</option>
+          <option value="5">5 分钟</option>
+        </select>
+      </div>
+    </div>
+    <div class="select-footer">
+      <button id="btn-back-menu" class="skew-btn">返回</button>
+      <button id="btn-start-match" class="skew-btn primary">开始比赛</button>
+    </div>
+  </div>
+
+  <!-- In-Game HUD -->
+  <div id="hud" class="hidden">
+    <div id="fps-badge" class="hidden">60 FPS</div>
+    <div id="hud-controls-hint">WASD移动 · Shift冲刺 · J投篮/抢断 · K传球 · L过人 · Space盖帽 · Q切人 · Esc暂停</div>
+
+    <div id="player-tag" class="hidden">
+      <div class="pt-pill"><span id="pt-name">#0 Player</span></div>
+      <div class="pt-stamina-track"><div id="pt-stamina-fill"></div></div>
+    </div>
+
+    <div id="shot-meter" class="hidden">
+      <div class="sm-bar">
+        <div id="sm-green-zone"></div>
+        <div id="sm-fill"></div>
+      </div>
+    </div>
+
+    <div id="shot-feedback" class="hidden"></div>
+
+    <div id="commentary-box"></div>
+
+    <div id="scoreboard-bar">
+      <div class="sb-team home">
+        <div id="sb-home-color" class="sb-color-strip"></div>
+        <span id="sb-home-abbr" class="sb-abbr">LAL</span>
+        <span id="sb-home-poss" class="sb-poss"></span>
+        <span id="sb-home-score" class="sb-score">0</span>
+      </div>
+      <div class="sb-center">
+        <span id="sb-quarter" class="sb-quarter">Q1</span>
+        <span id="sb-clock" class="sb-clock">02:00</span>
+        <span id="sb-shotclock" class="sb-shotclock">24</span>
+      </div>
+      <div class="sb-team away">
+        <div id="sb-away-color" class="sb-color-strip"></div>
+        <span id="sb-away-abbr" class="sb-abbr">BOS</span>
+        <span id="sb-away-poss" class="sb-poss"></span>
+        <span id="sb-away-score" class="sb-score">0</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Highlight Toast -->
+  <div id="toast"></div>
+
+  <!-- Replay Overlay -->
+  <div id="replay-overlay" class="hidden">
+    <div class="replay-pill">● INSTANT REPLAY · 慢动作回放</div>
+    <div class="replay-hint">按任意键跳过回放</div>
+  </div>
+
+  <!-- Pause Modal -->
+  <div id="pause-modal" class="modal-backdrop interactive hidden">
+    <div class="modal-box glass-panel">
+      <div class="modal-title">GAME PAUSED · 比赛暂停</div>
+      <button id="btn-resume" class="skew-btn primary">继续比赛</button>
+      <button id="btn-pause-settings" class="skew-btn">游戏设置</button>
+      <button id="btn-pause-controls" class="skew-btn">操作说明</button>
+      <button id="btn-quit-menu" class="skew-btn">退出到主菜单</button>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settings-modal" class="modal-backdrop interactive hidden">
+    <div class="modal-box glass-panel">
+      <div class="modal-title">SETTINGS · 游戏设置</div>
+      <div class="setting-row">
+        <label for="set-quality">画质等级</label>
+        <select id="set-quality">
+          <option value="low">低 (流畅优先)</option>
+          <option value="medium">中 (均衡)</option>
+          <option value="high">高 (镜面+后期+高密度观众)</option>
+        </select>
+      </div>
+      <div class="setting-row">
+        <label for="set-camera">视角机位</label>
+        <select id="set-camera">
+          <option value="broadcast">转播视角 (默认)</option>
+          <option value="low">低机位广播</option>
+          <option value="baseline">底线跟随视角</option>
+        </select>
+      </div>
+      <div class="setting-row">
+        <label for="set-volume">主音量</label>
+        <input id="set-volume" type="range" min="0" max="1" step="0.05" value="0.7" />
+      </div>
+      <div class="setting-row">
+        <label for="set-replay">精彩扣篮自动回放</label>
+        <select id="set-replay">
+          <option value="1">开启</option>
+          <option value="0">关闭</option>
+        </select>
+      </div>
+      <button id="btn-close-settings" class="skew-btn primary">保存并返回</button>
+    </div>
+  </div>
+
+  <!-- Controls Modal -->
+  <div id="controls-modal" class="modal-backdrop interactive hidden">
+    <div class="modal-box glass-panel">
+      <div class="modal-title">CONTROLS · 操作说明</div>
+      <div class="controls-grid">
+        <div class="ctrl-item"><span>移动球员</span><span class="ctrl-key">WASD / 方向键</span></div>
+        <div class="ctrl-item"><span>加速冲刺</span><span class="ctrl-key">Shift</span></div>
+        <div class="ctrl-item"><span>投篮 (蓄力松开)</span><span class="ctrl-key">按住 J</span></div>
+        <div class="ctrl-item"><span>传球 (朝向队友)</span><span class="ctrl-key">K</span></div>
+        <div class="ctrl-item"><span>变向 / 转身过人</span><span class="ctrl-key">L</span></div>
+        <div class="ctrl-item"><span>防守抢断</span><span class="ctrl-key">J (无球)</span></div>
+        <div class="ctrl-item"><span>起跳盖帽 / 抢板</span><span class="ctrl-key">Space</span></div>
+        <div class="ctrl-item"><span>切换防守球员</span><span class="ctrl-key">Q</span></div>
+        <div class="ctrl-item"><span>查看慢动作回放</span><span class="ctrl-key">R (进球后)</span></div>
+        <div class="ctrl-item"><span>显示帧率 / 暂停</span><span class="ctrl-key">F / Esc</span></div>
+      </div>
+      <div style="font-size:12px;color:var(--text-dim);">
+        支持标准手柄：左摇杆移动 · RT冲刺 · X投篮/抢断 · A传球 · B过人 · Y盖帽 · LB切人 · Start暂停
+      </div>
+      <button id="btn-close-controls" class="skew-btn primary">明白了</button>
+    </div>
+  </div>
+
+  <!-- Boxscore / Quarter End / Game Over Modal -->
+  <div id="boxscore-modal" class="modal-backdrop interactive hidden">
+    <div class="modal-box wide glass-panel">
+      <div id="box-title" class="modal-title">QUARTER END</div>
+      <div id="box-score-summary" style="font-family:var(--font-display);font-size:30px;"></div>
+      <div id="box-mvp" class="mvp-banner hidden"></div>
+      <div id="box-tables" class="box-teams"></div>
+      <div style="display:flex;gap:14px;justify-content:flex-end;">
+        <button id="btn-box-menu" class="skew-btn hidden">主菜单</button>
+        <button id="btn-box-next" class="skew-btn primary">下一节</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Touch Controls (shown only on touch devices) -->
+  <div id="touch-controls" class="hidden">
+    <div id="touch-stick-area"><div id="touch-stick-knob"></div></div>
+    <div id="touch-buttons">
+      <button class="touch-btn" data-act="shoot">投/断</button>
+      <button class="touch-btn" data-act="pass">传球</button>
+      <button class="touch-btn" data-act="dribble">过人</button>
+      <button class="touch-btn" data-act="block">帽/切</button>
+    </div>
+  </div>
+</div>
