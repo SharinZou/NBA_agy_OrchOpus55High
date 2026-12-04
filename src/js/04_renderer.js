@@ -13,6 +13,7 @@ const RENDERER = (() => {
 
   const camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.1, 160);
   camera.position.set(0, 7.5, 17);
+  camera.layers.enable(1);
 
   // Environment map from RoomEnvironment
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -86,6 +87,7 @@ const RENDERER = (() => {
 
   let composer = null;
   let renderPass = null;
+  let bokehPass = null;
   let bloomPass = null;
   let gradePass = null;
   let smaaPass = null;
@@ -104,6 +106,7 @@ const RENDERER = (() => {
 
     if (quality === 'low') {
       composer = null;
+      bokehPass = null;
       return;
     }
 
@@ -113,6 +116,14 @@ const RENDERER = (() => {
 
     renderPass = new RenderPass(scene, camera);
     composer.addPass(renderPass);
+
+    bokehPass = new BokehPass(scene, camera, {
+      focus: 3.0,
+      aperture: 0.0005,
+      maxblur: 0.006,
+    });
+    bokehPass.enabled = false;
+    composer.addPass(bokehPass);
 
     bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.35, 0.6, 0.85);
     composer.addPass(bloomPass);
@@ -131,6 +142,14 @@ const RENDERER = (() => {
     buildComposer(q);
   }
 
+  function setDof(on, focus) {
+    if (!bokehPass || currentQuality === 'low') return;
+    bokehPass.enabled = !!on;
+    if (typeof focus === 'number' && bokehPass.uniforms && bokehPass.uniforms.focus) {
+      bokehPass.uniforms.focus.value = focus;
+    }
+  }
+
   function triggerFlash(amount = 0.45) {
     flashValue = Math.max(flashValue, amount);
   }
@@ -147,6 +166,7 @@ const RENDERER = (() => {
     if (composer) {
       composer.setPixelRatio(pr);
       composer.setSize(w, h);
+      if (bokehPass && typeof bokehPass.setSize === 'function') bokehPass.setSize(w, h);
       if (bloomPass) bloomPass.setSize(w, h);
       if (smaaPass) smaaPass.setSize(w * pr, h * pr);
     }
@@ -169,7 +189,7 @@ const RENDERER = (() => {
 
   return {
     renderer, scene, camera,
-    setQuality, triggerFlash, render,
+    setQuality, setDof, triggerFlash, render,
     getQuality: () => currentQuality,
   };
 })();

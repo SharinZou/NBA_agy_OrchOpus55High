@@ -86,7 +86,7 @@ const MAIN = (() => {
     }
     REPLAY.update(dt);
 
-    CAMERA.update(dt, REPLAY.isPlaying(), REPLAY.getOrbitAngle(), BALL.pos);
+    CAMERA.update(dt, REPLAY.isPlaying());
     UI.update(smoothedFps, dt);
     RENDERER.render(totalTime, dt, REPLAY.isPlaying());
   }

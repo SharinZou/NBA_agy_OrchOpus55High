@@ -2,6 +2,10 @@ const CAMERA = (() => {
   const cam = RENDERER.camera;
   AUDIO.setCamera(cam);
 
+  const urlParams = new URLSearchParams(window.location.search);
+  const inspectMode = urlParams.get('inspect');
+  const cheerParam = urlParams.get('cheer') === '1';
+
   const lookTarget = new THREE.Vector3(0, 1.4, 0);
   const desiredPos = new THREE.Vector3(0, 7.5, 17);
   const desiredLook = new THREE.Vector3(0, 1.4, 0);
@@ -11,6 +15,7 @@ const CAMERA = (() => {
   let dunkZoomTimer = 0;
   let dunkZoomRimX = 12.725;
   let menuAngle = 0;
+  let lastReplayCut = -1;
 
   function triggerShake(mag = 0.28, dur = 0.32) {
     shakeMag = Math.max(shakeMag, mag);
@@ -22,19 +27,78 @@ const CAMERA = (() => {
     dunkZoomRimX = rimX;
   }
 
-  function update(dt, isReplay, replayOrbitAngle, replayTargetPos) {
+  function update(dt, isReplay) {
     const gState = GAME.getState();
 
-    if (isReplay && replayTargetPos) {
-      const r = 6.2;
-      desiredPos.set(
-        replayTargetPos.x + Math.cos(replayOrbitAngle) * r,
-        3.2,
-        replayTargetPos.z + Math.sin(replayOrbitAngle) * r
-      );
-      desiredLook.set(replayTargetPos.x, 1.8, replayTargetPos.z);
-      cam.fov = UTILS.damp(cam.fov, 40, 8, dt);
-    } else if (gState === GAME.STATES.MENU || gState === GAME.STATES.INTRO) {
+    if (cheerParam) {
+      CROWD.setExcite(1);
+    }
+
+    if (isReplay) {
+      const shot = REPLAY.getShot();
+      if (shot.cut !== lastReplayCut) {
+        cam.position.copy(shot.pos);
+        lookTarget.copy(shot.look);
+        cam.fov = shot.fov;
+        if (lastReplayCut !== -1) RENDERER.triggerFlash(0.18);
+        lastReplayCut = shot.cut;
+      } else {
+        cam.position.x = UTILS.damp(cam.position.x, shot.pos.x, 10, dt);
+        cam.position.y = UTILS.damp(cam.position.y, shot.pos.y, 10, dt);
+        cam.position.z = UTILS.damp(cam.position.z, shot.pos.z, 10, dt);
+        lookTarget.x = UTILS.damp(lookTarget.x, shot.look.x, 10, dt);
+        lookTarget.y = UTILS.damp(lookTarget.y, shot.look.y, 10, dt);
+        lookTarget.z = UTILS.damp(lookTarget.z, shot.look.z, 10, dt);
+        cam.fov = UTILS.damp(cam.fov, shot.fov, 10, dt);
+      }
+      cam.updateProjectionMatrix();
+      cam.lookAt(lookTarget);
+      RENDERER.setDof(true, cam.position.distanceTo(lookTarget));
+      return;
+    }
+
+    if (lastReplayCut !== -1) {
+      lastReplayCut = -1;
+      RENDERER.setDof(false);
+    }
+
+    if (gState === GAME.STATES.MENU && inspectMode) {
+      const tms = GAME.getTeams();
+      const p = tms[0] && tms[0][2];
+      if (inspectMode === 'face' && p) {
+        p.model.joints.head.getWorldPosition(UTILS.v1);
+        const ang = p.facing + (20 * Math.PI) / 180;
+        cam.position.set(
+          UTILS.v1.x + Math.sin(ang) * 0.85,
+          UTILS.v1.y + 0.06,
+          UTILS.v1.z + Math.cos(ang) * 0.85
+        );
+        lookTarget.set(UTILS.v1.x, UTILS.v1.y + 0.05, UTILS.v1.z);
+        cam.fov = 30;
+        cam.updateProjectionMatrix();
+        cam.lookAt(lookTarget);
+        return;
+      }
+      if (inspectMode === 'body' && p) {
+        const ang = p.facing + (18 * Math.PI) / 180;
+        cam.position.set(p.x + Math.sin(ang) * 3.2, 1.2, p.z + Math.cos(ang) * 3.2);
+        lookTarget.set(p.x, 1.0, p.z);
+        cam.fov = 35;
+        cam.updateProjectionMatrix();
+        cam.lookAt(lookTarget);
+        return;
+      }
+      if (inspectMode === 'crowd') {
+        cam.position.set(6, 4.5, 4);
+        lookTarget.set(2, 3.5, -14);
+        cam.fov = 50;
+        cam.updateProjectionMatrix();
+        cam.lookAt(lookTarget);
+        return;
+      }
+    }
+
+    if (gState === GAME.STATES.MENU || gState === GAME.STATES.INTRO) {
       const spd = gState === GAME.STATES.INTRO ? 0.55 : 0.14;
       menuAngle += dt * spd;
       const rad = gState === GAME.STATES.INTRO ? 15.5 : 19.0;
@@ -67,7 +131,6 @@ const CAMERA = (() => {
         desiredLook.set(atkDir * CONFIG.RIM_X * 0.75, 1.8, hz * 0.25);
         cam.fov = UTILS.damp(cam.fov, 48, 6, dt);
       } else {
-        // Default Broadcast view: z=+17, y=7.5, smooth x offset & dynamic FOV
         desiredPos.set(UTILS.clamp(bx * 0.65, -8.5, 8.5), 7.5, 17.0);
         desiredLook.set(UTILS.clamp(bx * 0.88, -12.2, 12.2), 1.55, bz * 0.32);
         const dynamicFov = 42 + Math.abs(bx) * 0.28 + (bz < 0 ? 2.5 : 0);

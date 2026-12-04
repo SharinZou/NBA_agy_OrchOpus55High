@@ -117,13 +117,18 @@ const CONFIG = (() => {
     },
   ];
 
-  // Compute OVR and team aggregate ratings
+  // Compute OVR, derived appearance traits, and team aggregate ratings
+  const HAIR_STYLES = ['buzz', 'short', 'afro', 'bald', 'braids', 'hightop'];
+  const BULK_MAP = { C: 1.12, PF: 1.06, SF: 1.0, SG: 0.96, PG: 0.94 };
   for (const t of TEAMS) {
     let off = 0, def = 0, spd = 0, ovrSum = 0;
     for (const p of t.roster) {
       p.ovr = Math.round(
         (p.speed + p.three * 0.9 + p.mid * 0.9 + p.inside + p.dunk * 0.7 + p.pass * 0.8 + p.def + p.reb * 0.8) / 7.1
       );
+      p.hair = HAIR_STYLES[(p.num * 7 + p.skin) % 6];
+      p.beard = (p.num % 3 === 0);
+      p.bulk = BULK_MAP[p.pos] || 1.0;
       off += (p.three + p.mid + p.inside + p.pass) / 4;
       def += (p.def + p.steal + p.block + p.reb) / 4;
       spd += p.speed;
@@ -142,13 +147,20 @@ const CONFIG = (() => {
     camera: 'broadcast',
     quality: 'high',
     volume: 0.7,
-    autoReplay: true,
+    replayMode: 'all',
   };
 
   function loadSettings() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) return { ...defaultSettings, ...JSON.parse(raw) };
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed.autoReplay === false && !parsed.replayMode) {
+          parsed.replayMode = 'off';
+        }
+        delete parsed.autoReplay;
+        return { ...defaultSettings, ...parsed };
+      }
     } catch (_) {}
     return { ...defaultSettings };
   }

@@ -105,8 +105,24 @@
 
   <!-- Replay Overlay -->
   <div id="replay-overlay" class="hidden">
-    <div class="replay-pill">● INSTANT REPLAY · 慢动作回放</div>
-    <div class="replay-hint">按任意键跳过回放</div>
+    <div class="lb-top"></div>
+    <div class="lb-bot"></div>
+    <div id="replay-stinger" class="replay-stinger">
+      <div class="rs-en">INSTANT REPLAY</div>
+      <div class="rs-zh">精彩回放</div>
+    </div>
+    <div class="replay-pill">
+      <span>● REPLAY</span>
+      <span id="replay-speed-badge" class="replay-speed">x0.50</span>
+    </div>
+    <div id="replay-caption" class="replay-caption">
+      <div class="rc-strip"></div>
+      <div class="rc-body">
+        <div id="rc-player" class="rc-player">#23 JULIAN VANCE</div>
+        <div id="rc-event" class="rc-event">精彩进球</div>
+      </div>
+    </div>
+    <div class="replay-hint">按任意键跳过</div>
   </div>
 
   <!-- Pause Modal -->
@@ -145,10 +161,11 @@
         <input id="set-volume" type="range" min="0" max="1" step="0.05" value="0.7" />
       </div>
       <div class="setting-row">
-        <label for="set-replay">精彩扣篮自动回放</label>
+        <label for="set-replay">进球慢镜头回放</label>
         <select id="set-replay">
-          <option value="1">开启</option>
-          <option value="0">关闭</option>
+          <option value="all">全部进球</option>
+          <option value="highlights">仅精彩 (扣篮/三分/压哨)</option>
+          <option value="off">关闭</option>
         </select>
       </div>
       <button id="btn-close-settings" class="skew-btn primary">保存并返回</button>
@@ -168,7 +185,7 @@
         <div class="ctrl-item"><span>防守抢断</span><span class="ctrl-key">J (无球)</span></div>
         <div class="ctrl-item"><span>起跳盖帽 / 抢板</span><span class="ctrl-key">Space</span></div>
         <div class="ctrl-item"><span>切换防守球员</span><span class="ctrl-key">Q</span></div>
-        <div class="ctrl-item"><span>查看慢动作回放</span><span class="ctrl-key">R (进球后)</span></div>
+        <div class="ctrl-item"><span>查看慢动作回放</span><span class="ctrl-key">进球自动 / 任意键跳过 / R手动</span></div>
         <div class="ctrl-item"><span>显示帧率 / 暂停</span><span class="ctrl-key">F / Esc</span></div>
       </div>
       <div style="font-size:12px;color:var(--text-dim);">

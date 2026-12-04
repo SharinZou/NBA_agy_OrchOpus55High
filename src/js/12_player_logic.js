@@ -221,6 +221,9 @@ const PLAYER_LOGIC = (() => {
         this.shotIsLayup = isLayup;
         this.vy = isLayup ? 3.8 : 3.3;
       }
+      if (typeof REPLAY !== 'undefined' && REPLAY.markShotStart) {
+        REPLAY.markShotStart(this);
+      }
     }
 
     update(dt, time, allPlayers, defenders, canMove, onShotRelease, onDunkFinish) {

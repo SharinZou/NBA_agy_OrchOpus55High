@@ -3,6 +3,7 @@ const INPUT = (() => {
   const pendingKeys = new Set();
   const prevActions = {};
   const currActions = {};
+  let hasNewPress = false;
   const touchState = {
     active: false,
     dx: 0,
@@ -21,14 +22,25 @@ const INPUT = (() => {
     AUDIO.unlock();
     if (GAME_KEYS.has(e.code)) e.preventDefault();
     keys.add(e.code);
-    if (!e.repeat) pendingKeys.add(e.code);
+    if (!e.repeat) {
+      pendingKeys.add(e.code);
+      hasNewPress = true;
+    }
   });
 
   window.addEventListener('keyup', (e) => {
     keys.delete(e.code);
   });
 
-  window.addEventListener('pointerdown', () => AUDIO.unlock(), { once: true });
+  window.addEventListener('pointerdown', () => {
+    AUDIO.unlock();
+    hasNewPress = true;
+  });
+
+  window.addEventListener('touchstart', () => {
+    AUDIO.unlock();
+    hasNewPress = true;
+  }, { passive: true });
 
   // Setup optional touch controls when coarse pointer is detected
   const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
@@ -188,6 +200,11 @@ const INPUT = (() => {
   const pressed = (act) => !!currActions[act] && !prevActions[act];
   const released = (act) => !currActions[act] && !!prevActions[act];
   const anyKeyPressed = () => keys.size > 0;
+  const consumeNewKeyPress = () => {
+    const v = hasNewPress;
+    hasNewPress = false;
+    return v;
+  };
 
   return {
     isTouch,
@@ -198,5 +215,6 @@ const INPUT = (() => {
     pressed,
     released,
     anyKeyPressed,
+    consumeNewKeyPress,
   };
 })();

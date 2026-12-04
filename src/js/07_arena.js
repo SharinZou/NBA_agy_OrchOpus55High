@@ -105,122 +105,7 @@ const ARENA = (() => {
     }
   }
 
-  // 4. Instanced Crowd with Vertex Shader Animation
-  let crowdBodies = null;
-  let crowdHeads = null;
-  const crowdUniforms = {
-    uTime: { value: 0 },
-    uExcite: { value: 0 },
-  };
-  let crowdExcite = 0;
-  let crowdExciteTarget = 0;
-  let crowdSeedTeam = CONFIG.TEAMS[0];
-
-  function buildCrowd(team) {
-    crowdSeedTeam = team;
-    if (crowdBodies) {
-      group.remove(crowdBodies);
-      crowdBodies.geometry.dispose();
-      crowdBodies.material.dispose();
-    }
-    if (crowdHeads) {
-      group.remove(crowdHeads);
-      crowdHeads.geometry.dispose();
-      crowdHeads.material.dispose();
-    }
-
-    const targetCount = RENDERER.getQuality() === 'low' ? 1500 : 5000;
-    const slots = [];
-    const rng = UTILS.mulberry32(991122);
-
-    // Sample candidate seats along all 4 stands
-    for (let i = 0; i < targetCount; i++) {
-      const st = standConfigs[Math.floor(rng() * standConfigs.length)];
-      const r = Math.floor(rng() * ROWS);
-      const along = (rng() - 0.5) * (st.len + r * 0.45);
-      const dist = st.baseDist + r * 0.95;
-      const y = 1.28 + r * 0.56;
-      const x = st.dirX !== 0 ? st.dirX * dist : along;
-      const z = st.dirZ !== 0 ? st.dirZ * dist : along;
-      slots.push({ x, y, z, rotY: st.rotY, phase: rng() * Math.PI * 2 });
-    }
-
-    const count = slots.length;
-    const bodyGeo = new THREE.CapsuleGeometry(0.18, 0.34, 4, 6);
-    const headGeo = new THREE.SphereGeometry(0.12, 8, 6);
-
-    const phases = new Float32Array(count);
-    for (let i = 0; i < count; i++) phases[i] = slots[i].phase;
-    bodyGeo.setAttribute('aPhase', new THREE.InstancedBufferAttribute(phases, 1));
-    headGeo.setAttribute('aPhase', new THREE.InstancedBufferAttribute(phases, 1));
-
-    const injectBobShader = (mat, headOffset = 0) => {
-      mat.onBeforeCompile = (shader) => {
-        shader.uniforms.uTime = crowdUniforms.uTime;
-        shader.uniforms.uExcite = crowdUniforms.uExcite;
-        shader.vertexShader = shader.vertexShader
-          .replace(
-            '#include <common>',
-            `#include <common>
-             attribute float aPhase;
-             uniform float uTime;
-             uniform float uExcite;`
-          )
-          .replace(
-            '#include <begin_vertex>',
-            `#include <begin_vertex>
-             float idleBob = sin(uTime * 2.2 + aPhase) * 0.035;
-             float jumpBob = abs(sin(uTime * 7.5 + aPhase * 1.7)) * 0.28 * uExcite;
-             transformed.y += idleBob + jumpBob + ${headOffset.toFixed(2)};`
-          );
-      };
-    };
-
-    const bodyMat = new THREE.MeshLambertMaterial({ color: '#ffffff' });
-    const headMat = new THREE.MeshLambertMaterial({ color: '#ffffff' });
-    injectBobShader(bodyMat, 0.0);
-    injectBobShader(headMat, 0.36);
-
-    crowdBodies = new THREE.InstancedMesh(bodyGeo, bodyMat, count);
-    crowdHeads = new THREE.InstancedMesh(headGeo, headMat, count);
-    crowdBodies.frustumCulled = false;
-    crowdHeads.frustumCulled = false;
-
-    const dummy = new THREE.Object3D();
-    const skinTones = ['#f2c2a2', '#d99e78', '#a86b43', '#6b4228', '#3e2517'];
-    const casualTones = ['#334155', '#475569', '#1e293b', '#e2e8f0', '#94a3b8', '#7c2d12', '#1e3a8a'];
-    const col = new THREE.Color();
-
-    for (let i = 0; i < count; i++) {
-      const s = slots[i];
-      dummy.position.set(s.x, s.y, s.z);
-      dummy.rotation.set(0, s.rotY, 0);
-      dummy.scale.setScalar(0.9 + rng() * 0.2);
-      dummy.updateMatrix();
-      crowdBodies.setMatrixAt(i, dummy.matrix);
-      crowdHeads.setMatrixAt(i, dummy.matrix);
-
-      // 30% home team colors
-      if (rng() < 0.30) {
-        col.set(rng() < 0.65 ? team.primary : team.secondary);
-      } else {
-        col.set(casualTones[Math.floor(rng() * casualTones.length)]);
-      }
-      crowdBodies.setColorAt(i, col);
-
-      col.set(skinTones[Math.floor(rng() * skinTones.length)]);
-      crowdHeads.setColorAt(i, col);
-    }
-    crowdBodies.instanceMatrix.needsUpdate = true;
-    crowdHeads.instanceMatrix.needsUpdate = true;
-    if (crowdBodies.instanceColor) crowdBodies.instanceColor.needsUpdate = true;
-    if (crowdHeads.instanceColor) crowdHeads.instanceColor.needsUpdate = true;
-
-    group.add(crowdBodies);
-    group.add(crowdHeads);
-  }
-
-  // 5. Camera Flashes in Stands
+  // 4. Camera Flashes in Stands (layer 1 so Reflector skips them)
   const FLASH_COUNT = 55;
   const flashPositions = new Float32Array(FLASH_COUNT * 3);
   const flashGeo = new THREE.BufferGeometry();
@@ -243,6 +128,7 @@ const ARENA = (() => {
   });
   const flashPoints = new THREE.Points(flashGeo, flashMat);
   flashPoints.frustumCulled = false;
+  flashPoints.layers.set(1);
   group.add(flashPoints);
 
   let flashTimer = 0;
@@ -383,11 +269,11 @@ const ARENA = (() => {
   }
 
   function setCrowdExcite(val) {
-    crowdExciteTarget = UTILS.clamp(val, 0, 1);
+    CROWD.setExcite(val);
   }
 
   function setHomeTeam(team) {
-    buildCrowd(team);
+    CROWD.setHomeTeam(team);
   }
 
   function onQualityChange() {
@@ -399,15 +285,12 @@ const ARENA = (() => {
         mainLight.shadow.map = null;
       }
     }
-    buildCrowd(crowdSeedTeam);
+    CROWD.onQualityChange();
   }
 
   const confDummy = new THREE.Object3D();
   function update(dt, time, jumbotronInfo) {
-    crowdUniforms.uTime.value = time;
-    crowdExcite = UTILS.damp(crowdExcite, crowdExciteTarget, 4.5, dt);
-    crowdExciteTarget = Math.max(0, crowdExciteTarget - dt * 0.45);
-    crowdUniforms.uExcite.value = crowdExcite;
+    CROWD.update(dt, time);
 
     // Scroll perimeter LED boards
     ledMat.tex.offset.x = (time * 0.08) % 1;
@@ -444,10 +327,9 @@ const ARENA = (() => {
     }
   }
 
-  buildCrowd(CONFIG.TEAMS[0]);
-
   return {
-    group, update, setHomeTeam, setCrowdExcite,
+    group, standConfigs, ROWS,
+    update, setHomeTeam, setCrowdExcite,
     triggerCameraFlashes, setConfetti, onQualityChange,
   };
 })();

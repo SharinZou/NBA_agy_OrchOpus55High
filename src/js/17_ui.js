@@ -41,9 +41,17 @@ const UI = (() => {
   let awayIdx = 1;
   let settingsReturnTarget = 'menu';
   let controlsReturnTarget = 'menu';
-  const isAutoplayUrl = new URLSearchParams(window.location.search).get('autoplay') === '1';
+  const urlParams = new URLSearchParams(window.location.search);
+  const isAutoplayUrl = urlParams.get('autoplay') === '1';
+  const isInspectUrl = !!urlParams.get('inspect');
   let showFps = isAutoplayUrl;
   if (showFps) fpsBadge.classList.remove('hidden');
+
+  const replayStinger = el('replay-stinger');
+  const replaySpeedBadge = el('replay-speed-badge');
+  const replayCaption = el('replay-caption');
+  const rcPlayer = el('rc-player');
+  const rcEvent = el('rc-event');
 
   let simDebugEl = null;
   let simDebugTimer = 0;
@@ -91,6 +99,9 @@ const UI = (() => {
     ],
     tipoff: [
       (d) => `跳球结束，${d.team.zh} 率先获得球权！`,
+    ],
+    oob: [
+      (d) => (d.player ? `#${d.player.data.num} ${d.player.data.name} 踩线出界，球权交换！` : '球出界，球权交换！'),
     ],
   };
 
@@ -258,14 +269,59 @@ const UI = (() => {
     el('set-quality').value = CONFIG.settings.quality;
     el('set-camera').value = CONFIG.settings.camera;
     el('set-volume').value = String(CONFIG.settings.volume);
-    el('set-replay').value = CONFIG.settings.autoReplay ? '1' : '0';
+    el('set-replay').value = CONFIG.settings.replayMode || 'all';
     el('sel-difficulty').value = CONFIG.settings.difficulty;
     el('sel-quarter').value = String(CONFIG.settings.quarterMin);
   }
 
+  function showReplay(info) {
+    const teamColor = info && info.team ? info.team.primary : '#f59e0b';
+    replayOverlay.style.setProperty('--team-color', teamColor);
+    if (rcPlayer) {
+      rcPlayer.textContent = info && info.shooter
+        ? `#${info.shooter.data.num} ${info.shooter.data.name.toUpperCase()}`
+        : (info && info.team ? info.team.zh : 'HOOPS LEGENDS');
+    }
+    if (rcEvent) {
+      rcEvent.textContent = !info
+        ? '精彩进球'
+        : info.isBuzzer
+          ? '压哨绝杀'
+          : info.wasDunk
+            ? '暴扣'
+            : info.isThree
+              ? '三分命中'
+              : info.isLayup
+                ? '上篮得分'
+                : '中投命中';
+    }
+    replayOverlay.classList.remove('hidden');
+    if (replayStinger) {
+      replayStinger.classList.remove('active');
+      void replayStinger.offsetWidth;
+      replayStinger.classList.add('active');
+    }
+    if (replayCaption) {
+      replayCaption.style.animation = 'none';
+      void replayCaption.offsetWidth;
+      replayCaption.style.animation = '';
+    }
+  }
+
+  function hideReplay() {
+    if (replayStinger) replayStinger.classList.remove('active');
+    replayOverlay.classList.add('hidden');
+  }
+
+  function setReplaySpeed(x) {
+    if (replaySpeedBadge) {
+      replaySpeedBadge.textContent = `x${Math.max(0.05, x).toFixed(2)}`;
+    }
+  }
+
   function syncPanelsToState(state) {
     const S = GAME.STATES;
-    mainMenu.classList.toggle('hidden', state !== S.MENU);
+    mainMenu.classList.toggle('hidden', state !== S.MENU || isInspectUrl);
     hud.classList.toggle('hidden', state === S.MENU || state === S.PAUSED || state === S.REPLAY);
     pauseModal.classList.toggle('hidden', state !== S.PAUSED);
     replayOverlay.classList.toggle('hidden', state !== S.REPLAY);
@@ -341,7 +397,7 @@ const UI = (() => {
     }
     CONFIG.settings.camera = el('set-camera').value;
     CONFIG.settings.volume = parseFloat(el('set-volume').value);
-    CONFIG.settings.autoReplay = el('set-replay').value === '1';
+    CONFIG.settings.replayMode = el('set-replay').value;
     AUDIO.setVolume(CONFIG.settings.volume);
     CONFIG.saveSettings(CONFIG.settings);
 
@@ -373,7 +429,7 @@ const UI = (() => {
   GAME.callbacks.onCommentary = addCommentary;
   GAME.callbacks.onShotFeedback = showShotFeedback;
   GAME.callbacks.onStateChange = syncPanelsToState;
-  GAME.callbacks.onReplayTrigger = () => REPLAY.start();
+  GAME.callbacks.onReplayTrigger = (info) => REPLAY.start(info);
   GAME.callbacks.onScoreEffect = (wasDunk, shooter) => {
     if (wasDunk && shooter) {
       CAMERA.triggerShake(0.38, 0.42);
@@ -403,7 +459,7 @@ const UI = (() => {
           const at = sumTeamStats(tms[1]);
           const q = GAME.getQuarter();
           const clk = UTILS.fmtClock(GAME.getClock());
-          simDebugEl.textContent = `SIM x${GAME.getSimSpeed()} | Q${q} ${clk} | ${hTeam.id}: PTS ${ht.pts} FGA ${ht.fga} FGM ${ht.fgm} 3PA ${ht.tpa} STL ${ht.stl} TO ${ht.to} PASS ${pc[0]} | ${aTeam.id}: PTS ${at.pts} FGA ${at.fga} FGM ${at.fgm} 3PA ${at.tpa} STL ${at.stl} TO ${at.to} PASS ${pc[1]}`;
+          simDebugEl.textContent = `SIM x${GAME.getSimSpeed()} | Q${q} ${clk} | ${hTeam.id}: PTS ${ht.pts} FGA ${ht.fga} FGM ${ht.fgm} 3PA ${ht.tpa} STL ${ht.stl} TO ${ht.to} PASS ${pc[0]} | ${aTeam.id}: PTS ${at.pts} FGA ${at.fga} FGM ${at.fgm} 3PA ${at.tpa} STL ${at.stl} TO ${at.to} PASS ${pc[1]} | OOB ${GAME.getOobCount()}`;
         }
       }
     }
@@ -471,5 +527,5 @@ const UI = (() => {
 
   syncSettingsUI();
 
-  return { setLoadProgress, showToast, update, syncPanelsToState };
+  return { setLoadProgress, showToast, showReplay, hideReplay, setReplaySpeed, update, syncPanelsToState };
 })();

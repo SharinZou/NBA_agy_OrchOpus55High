@@ -51,6 +51,25 @@ const GAME = (() => {
   const SIM_SPEED = UTILS.clamp(parseFloat(new URLSearchParams(location.search).get('speed') || '1') || 1, 1, 6);
   let lastPossSeen = -1;
   let passCounts = [0, 0];
+  let oobCount = 0;
+  let pendingReplay = null;
+  let pendingReplayDelay = 0;
+  let lastReplaySimTime = -99;
+
+  // Out-of-bounds floor marker ring (reused)
+  const oobMarkerMat = new THREE.MeshBasicMaterial({
+    color: '#ef4444',
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const oobMarker = new THREE.Mesh(new THREE.RingGeometry(0.35, 0.50, 32), oobMarkerMat);
+  oobMarker.rotation.x = -Math.PI / 2;
+  oobMarker.position.y = 0.025;
+  RENDERER.scene.add(oobMarker);
+  let oobMarkerTimer = 0;
 
   const teamAIs = [new AI.TeamAI(), new AI.TeamAI()];
   const callbacks = {
@@ -92,6 +111,7 @@ const GAME = (() => {
       allPlayers.push(hp, ap);
     }
     controlledPlayer = autoplay ? null : teams[0][0];
+    if (typeof REPLAY !== 'undefined' && REPLAY.reset) REPLAY.reset();
   }
 
   function placeTipoffFormation() {
@@ -146,6 +166,12 @@ const GAME = (() => {
     possession = 0;
     lastPossSeen = -1;
     passCounts = [0, 0];
+    oobCount = 0;
+    pendingReplay = null;
+    pendingReplayDelay = 0;
+    lastReplaySimTime = -99;
+    oobMarkerTimer = 0;
+    oobMarkerMat.opacity = 0;
     chargingShot = false;
     shotCharge = 0;
     ARENA.setConfetti(false);
@@ -167,18 +193,30 @@ const GAME = (() => {
     lastPossSeen = teamIdx;
     inboundTeam = teamIdx;
     const defDir = -getAttackDir(teamIdx);
-    const ix = x !== null ? x : defDir * (CONFIG.HALF_LEN + 0.42);
-    const iz = z !== null ? UTILS.clamp(z, -CONFIG.HALF_WID + 0.6, CONFIG.HALF_WID - 0.6) : 0;
+    const atkDir = getAttackDir(teamIdx);
+    const isSideline = z !== null && Math.abs(z) > CONFIG.HALF_WID;
+
+    let ix, iz, recX, recZ;
+    if (isSideline) {
+      const zSign = Math.sign(z);
+      ix = UTILS.clamp(x !== null ? x : 0, -(CONFIG.HALF_LEN - 1.0), CONFIG.HALF_LEN - 1.0);
+      iz = zSign * (CONFIG.HALF_WID + 0.42);
+      recX = UTILS.clamp(ix + atkDir * 1.5, -(CONFIG.HALF_LEN - 1.2), CONFIG.HALF_LEN - 1.2);
+      recZ = zSign * (CONFIG.HALF_WID - 2.0);
+    } else {
+      ix = x !== null ? x : defDir * (CONFIG.HALF_LEN + 0.42);
+      iz = z !== null ? UTILS.clamp(z, -(CONFIG.HALF_WID - 0.6), CONFIG.HALF_WID - 0.6) : 0;
+      recX = UTILS.clamp(ix + atkDir * 2.4, -(CONFIG.HALF_LEN - 1.2), CONFIG.HALF_LEN - 1.2);
+      recZ = iz * 0.6;
+    }
     inboundPos = { x: ix, z: iz };
 
-    const atkDir = getAttackDir(teamIdx);
     inbounder = teams[teamIdx][3]; // PF inbounds
     inboundReceiver = teams[teamIdx][0]; // PG receives
     inboundPassFired = false;
 
-    inbounder.setPosition(ix, iz, Math.atan2(atkDir, 0));
-    const recX = UTILS.clamp(ix + atkDir * 2.4, -CONFIG.HALF_LEN + 1.2, CONFIG.HALF_LEN - 1.2);
-    inboundReceiver.setPosition(recX, iz * 0.6, Math.atan2(ix - recX, iz - iz * 0.6));
+    inbounder.setPosition(ix, iz, Math.atan2(recX - ix, recZ - iz));
+    inboundReceiver.setPosition(recX, recZ, Math.atan2(ix - recX, iz - recZ));
 
     // Place other teammates & defenders
     for (let i = 0; i < 5; i++) {
@@ -280,40 +318,74 @@ const GAME = (() => {
 
     if (shooter) shooter.startAction('celebrating', 1.1);
 
-    // Possession switches to conceded team
-    possession = 1 - scoringTeam;
-    stateTimer = 1.25;
-    setState(STATES.DEADBALL);
-
-    if ((wasDunk || isBuzzer) && CONFIG.settings.autoReplay && !autoplay && callbacks.onReplayTrigger) {
-      setTimeout(() => {
-        if (state === STATES.DEADBALL || state === STATES.INBOUND) {
-          callbacks.onReplayTrigger();
-        }
-      }, 950);
+    const scoreInfo = {
+      shooter,
+      hoopSign,
+      wasDunk,
+      isThree,
+      isBuzzer,
+      isLayup: !!(shooter && shooter.shotIsLayup),
+      teamIdx: scoringTeam,
+      team: scoringTeam === 0 ? homeTeam : awayTeam,
+    };
+    if (typeof REPLAY !== 'undefined' && REPLAY.markScore) {
+      REPLAY.markScore(scoreInfo);
     }
+
+    // Possession switches to conceded team (baseline inbound)
+    possession = 1 - scoringTeam;
+    inboundPos = null;
+
+    const mode = CONFIG.settings.replayMode;
+    const highlight = wasDunk || isThree || isBuzzer;
+    const want = mode === 'all' || (mode === 'highlights' && highlight);
+    const allowed = !autoplay || SIM_SPEED === 1;
+    if (want && allowed && (totalSimTime - lastReplaySimTime > 5.0)) {
+      pendingReplay = scoreInfo;
+      pendingReplayDelay = 0.85;
+    } else {
+      pendingReplay = null;
+    }
+    stateTimer = pendingReplay ? Math.max(1.25, pendingReplayDelay + 0.3) : 1.25;
+    setState(STATES.DEADBALL);
   };
 
-  BALL.state.onOutOfBounds = (bx, bz, lastTeam) => {
+  function callOutOfBounds(x, z, lastTeam, culprit) {
     if (state !== STATES.LIVE) return;
     AUDIO.whistle();
-    emitToast('OUT OF BOUNDS', '球出界违例');
+    oobCount += 1;
     const nextTeam = lastTeam === 0 ? 1 : 0;
-    if (lastTeam !== null && BALL.state.holder) BALL.state.holder.stats.to += 1;
+    if (culprit) culprit.stats.to += 1;
+    const nextAbbr = nextTeam === 0 ? homeTeam.id : awayTeam.id;
+    emitToast('OUT OF BOUNDS', '出界 · 球权归 ' + nextAbbr);
+    emitComm('oob', { player: culprit });
 
-    // Inbound from nearest sideline or baseline
-    let ix = UTILS.clamp(bx, -CONFIG.HALF_LEN, CONFIG.HALF_LEN);
-    let iz = UTILS.clamp(bz, -CONFIG.HALF_WID, CONFIG.HALF_WID);
-    if (Math.abs(bx) > CONFIG.HALF_LEN) ix = Math.sign(bx) * (CONFIG.HALF_LEN + 0.42);
-    else iz = Math.sign(bz) * (CONFIG.HALF_WID + 0.42);
+    let ix, iz;
+    if (Math.abs(x) > CONFIG.HALF_LEN) {
+      ix = Math.sign(x) * (CONFIG.HALF_LEN + 0.42);
+      iz = UTILS.clamp(z, -(CONFIG.HALF_WID - 0.8), CONFIG.HALF_WID - 0.8);
+    } else {
+      iz = Math.sign(z || 1) * (CONFIG.HALF_WID + 0.42);
+      ix = UTILS.clamp(x, -(CONFIG.HALF_LEN - 1.0), CONFIG.HALF_LEN - 1.0);
+    }
+
+    oobMarker.position.set(
+      UTILS.clamp(x, -CONFIG.HALF_LEN, CONFIG.HALF_LEN),
+      0.025,
+      UTILS.clamp(z, -CONFIG.HALF_WID, CONFIG.HALF_WID)
+    );
+    oobMarkerTimer = 1.5;
 
     BALL.setHolder(null);
     BALL.vel.set(0, 0, 0);
     possession = nextTeam;
     inboundPos = { x: ix, z: iz };
+    pendingReplay = null;
     stateTimer = 0.9;
     setState(STATES.DEADBALL);
-  };
+  }
+
+  BALL.state.onOutOfBounds = (bx, bz, lastTeam) => callOutOfBounds(bx, bz, lastTeam, null);
 
   function handleUserInput(dt) {
     if (autoplay || !controlledPlayer) return;
@@ -451,7 +523,7 @@ const GAME = (() => {
   }
 
   function stepFixed(dt, totalTime) {
-    if (state === STATES.PAUSED || state === STATES.MENU) {
+    if (state === STATES.REPLAY || state === STATES.PAUSED || state === STATES.MENU) {
       return;
     }
     if (state === STATES.QUARTER_END || state === STATES.HALFTIME) {
@@ -511,6 +583,16 @@ const GAME = (() => {
         p.moveDirX = 0;
         p.moveDirZ = 0;
         p.update(dt, totalTime, allPlayers, teams[1 - p.teamIndex], false);
+      }
+      if (pendingReplay) {
+        pendingReplayDelay -= dt;
+        if (pendingReplayDelay <= 0) {
+          const info = pendingReplay;
+          pendingReplay = null;
+          lastReplaySimTime = totalTime;
+          if (callbacks.onReplayTrigger) callbacks.onReplayTrigger(info);
+          return;
+        }
       }
       if (stateTimer <= 0) {
         beginInbound(possession, inboundPos ? inboundPos.x : null, inboundPos ? inboundPos.z : null);
@@ -722,6 +804,16 @@ const GAME = (() => {
       );
     }
 
+    // Ball-handler stepped out of bounds check (exempt while airborne or dunking)
+    const h = BALL.state.holder;
+    if (
+      BALL.state.mode === 'held' && h && h.y <= 0.01 && h.action !== 'dunking' &&
+      (Math.abs(h.x) + 0.1 > CONFIG.HALF_LEN || Math.abs(h.z) + 0.1 > CONFIG.HALF_WID)
+    ) {
+      callOutOfBounds(h.x, h.z, h.teamIndex, h);
+      return;
+    }
+
     BALL.update(dt, state);
     AUDIO.update(dt, possession === 1);
   }
@@ -734,9 +826,21 @@ const GAME = (() => {
     const dt = Math.min(rawDt, 0.05);
     INPUT.update();
 
+    if (oobMarkerTimer > 0) {
+      oobMarkerTimer = Math.max(0, oobMarkerTimer - dt);
+      const pulse = 0.55 + 0.45 * Math.sin(oobMarkerTimer * 18);
+      oobMarkerMat.opacity = Math.min(1, oobMarkerTimer / 0.5) * pulse;
+    } else {
+      oobMarkerMat.opacity = 0;
+    }
+
     if (state === STATES.PAUSED) {
       if (INPUT.pressed('pause')) setState(prevStateBeforePause);
       return;
+    }
+
+    if ((state === STATES.DEADBALL || state === STATES.INBOUND) && INPUT.pressed('replay')) {
+      if (typeof REPLAY !== 'undefined' && REPLAY.start(null)) return;
     }
 
     for (const p of allPlayers) p.isUserControlled = (p === controlledPlayer);
@@ -757,6 +861,19 @@ const GAME = (() => {
       steps++;
     }
     if (steps >= 80) acc = 0;
+
+    if (state === STATES.MENU) {
+      for (const p of allPlayers) {
+        p.model.update(dt, 'idle', totalSimTime);
+      }
+    }
+
+    if (
+      typeof REPLAY !== 'undefined' && REPLAY.record &&
+      (state === STATES.LIVE || state === STATES.DEADBALL || state === STATES.INBOUND)
+    ) {
+      REPLAY.record(steps * FIXED_DT);
+    }
 
     // Update player highlight rings
     for (const p of allPlayers) {
@@ -817,5 +934,6 @@ const GAME = (() => {
     getPrevState: () => prevStateBeforePause,
     getPassCounts: () => passCounts,
     getSimSpeed: () => (autoplay ? SIM_SPEED : 1),
+    getOobCount: () => oobCount,
   };
 })();

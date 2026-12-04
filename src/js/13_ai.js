@@ -17,6 +17,21 @@ const AI = (() => {
     }
   }
 
+  function keepIn(p, margin = 0.9) {
+    const maxX = CONFIG.HALF_LEN - margin;
+    const maxZ = CONFIG.HALF_WID - margin;
+    if (Math.abs(p.x) > maxX && p.moveDirX * Math.sign(p.x) > 0) p.moveDirX = 0;
+    if (Math.abs(p.z) > maxZ && p.moveDirZ * Math.sign(p.z) > 0) p.moveDirZ = 0;
+    const len = Math.hypot(p.moveDirX, p.moveDirZ);
+    if (len > 1e-4) {
+      p.moveDirX /= len;
+      p.moveDirZ /= len;
+    } else {
+      p.moveDirX = 0;
+      p.moveDirZ = 0;
+    }
+  }
+
   class TeamAI {
     constructor() {
       this.decisionTimer = 0;
@@ -131,9 +146,8 @@ const AI = (() => {
           this.plan = 'spot';
           const r = handler.data.three >= 80 ? 7.6 : 5.0;
           const ang = UTILS.clamp(Math.atan2(handler.z, (handler.x - rimX) * -attackDir), -1.25, 1.25);
-          this.spotX = rimX - attackDir * Math.cos(ang) * r;
-          this.spotZ = Math.sin(ang) * r;
-          if (r === 7.6) this.spotZ = UTILS.clamp(this.spotZ, -6.9, 6.9);
+          this.spotX = UTILS.clamp(rimX - attackDir * Math.cos(ang) * r, -(CONFIG.HALF_LEN - 1.0), CONFIG.HALF_LEN - 1.0);
+          this.spotZ = UTILS.clamp(Math.sin(ang) * r, -6.6, 6.6);
         }
       }
       this.holdTimer -= dt;
@@ -146,6 +160,7 @@ const AI = (() => {
         const d = Math.hypot(dx, dz) || 1;
         handler.moveDirX = dx / d;
         handler.moveDirZ = dz / d;
+        keepIn(handler);
         handler.wantsSprint = true;
         handler.lookTargetX = null;
         handler.lookTargetZ = null;
@@ -163,6 +178,7 @@ const AI = (() => {
         const d = Math.hypot(dx, dz) || 1;
         handler.moveDirX = dx / d;
         handler.moveDirZ = dz / d;
+        keepIn(handler);
         handler.wantsSprint = false;
         handler.lookTargetX = rimX;
         handler.lookTargetZ = 0;
@@ -200,6 +216,7 @@ const AI = (() => {
         } else {
           handler.moveDirX = sdx / sDist;
           handler.moveDirZ = sdz / sDist;
+          keepIn(handler);
         }
         handler.wantsSprint = sDist > 3.0;
         handler.lookTargetX = rimX;
@@ -231,6 +248,7 @@ const AI = (() => {
           handler.moveDirX = dirX;
           handler.moveDirZ = dirZ;
         }
+        keepIn(handler);
         handler.wantsSprint = distToRim < 7.5;
         handler.lookTargetX = rimX;
         handler.lookTargetZ = 0;
